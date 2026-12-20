@@ -2,7 +2,7 @@
 
 面向 Codex 和嘉立创 EDA 专业版的中文 PCB Skill。可用于改板前梳理约束、比较摆件和走线、复核原理图与 PCB 的网络、检查制板资料。脚本也可单独运行。
 
-**快速体验**　克隆仓库后，在仓库根目录用 Python 3.12 运行以下命令。示例完全离线，不需要安装 EDA 或加载真实硬件工程。
+**快速体验**　在解压后的 `navcard-pcb` 目录或仓库根目录用 Python 3.12 运行以下命令。示例完全离线，不需要安装 EDA 或加载真实硬件工程。
 
 ```powershell
 python -B scripts/routes.py examples/scan/routes.json
@@ -13,14 +13,17 @@ python -B scripts/review.py --scan examples/scan --out ../pcb-demo-report
 
 ## 安装到 Codex
 
-仓库根目录就是技能目录。使用已有 GitHub 访问权限克隆，或把解压后的整个目录命名为 `navcard-pcb`，放在 Codex 的 `skills` 目录。已有同名技能时先对比本地改动，避免覆盖。自定义 `CODEX_HOME` 时按实际位置调整。
+1. 在 [GitHub Releases](https://github.com/yagao1788-ui/navcard-pcb/releases) 下载 `navcard-pcb-v1.0.zip`。解压后得到 `navcard-pcb` 文件夹。
+2. 将这个文件夹放入用户目录下的 `.agents/skills/`，确认路径为 `~/.agents/skills/navcard-pcb/SKILL.md`。Windows 对应 `%USERPROFILE%\.agents\skills\navcard-pcb\SKILL.md`。仅当前项目使用时，也可以放入项目根目录的 `.agents/skills/`。
+3. 在 Codex 新会话中输入 `$navcard-pcb`。如未出现，重启 Codex 后再试。参见 [Codex 技能目录说明](https://developers.openai.com/codex/skills/)。
+
+已有同名技能时，先对比本地改动，避免重复安装。使用 Git 的用户也可直接克隆 V1.0。
 
 ```powershell
-$base = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
-git clone https://github.com/yagao1788-ui/navcard-pcb.git (Join-Path $base 'skills\navcard-pcb')
+git clone --branch v1.0 --depth 1 https://github.com/yagao1788-ui/navcard-pcb.git (Join-Path $HOME '.agents\skills\navcard-pcb')
 ```
 
-在新会话中使用 `$navcard-pcb`。可以直接提出具体的设计或审查任务。
+**示例提问**
 
 > 用 $navcard-pcb 只读审查这份原理图和 PCB，找出引脚不一致、局部回流和装配风险，逐项给出位置、证据和验证方法。
 

@@ -12,7 +12,7 @@ description: "为 NavCard 或其他嘉立创 EDA 专业版工程设计和复核�
 以本文件所在目录为技能根目录。命令示例使用 PowerShell，先将 `$skill` 指向实际安装位置。Python 3.12 可运行核心功能，参考面投影另需 Shapely 2 与 NumPy。核对输入时使用绝对路径，结果和试验副本放在仓库外的独立工作目录。上游研究项目不参与运行。
 
 ```powershell
-$skill = (Resolve-Path "$HOME\.codex\skills\navcard-pcb").Path
+$skill = (Resolve-Path "$HOME\.agents\skills\navcard-pcb").Path
 $py = 'python'
 $env:PYTHONUTF8 = '1'
 ```
