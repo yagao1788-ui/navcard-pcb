@@ -1,3 +1,5 @@
+<p align="center"><strong>简体中文</strong> &nbsp;·&nbsp; <a href="README.en.md">English</a></p>
+
 <h1 align="center">NavCard PCB Skill</h1>
 
 <p align="center">面向 Codex 和嘉立创 EDA 专业版的中文 PCB 设计与审板工具</p>
