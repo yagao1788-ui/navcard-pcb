@@ -1,0 +1,3 @@
+# Optional geometry backend for scripts/planes.py
+shapely>=2.0,<3
+numpy>=1.26,<3

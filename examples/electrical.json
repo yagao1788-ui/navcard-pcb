@@ -1,0 +1,74 @@
+{
+  "impedance": [
+    {
+      "name": "单线",
+      "geometry": "microstrip",
+      "stackup_source": "假设 A",
+      "er": 4.0,
+      "h_mm": 0.254,
+      "t_um": 35.56,
+      "width_mm": 0.508,
+      "target_ohm": 50
+    },
+    {
+      "name": "差分对",
+      "geometry": "edge_pair",
+      "stackup_source": "假设 A",
+      "er": 4.0,
+      "h_mm": 0.254,
+      "t_um": 35.56,
+      "width_mm": 0.508,
+      "gap_mm": 0.254,
+      "target_ohm": 90
+    }
+  ],
+  "dc": [
+    {
+      "name": "负载端供电回路",
+      "temp_c": 20,
+      "current_a": 1,
+      "budget_mv": 30,
+      "segments": [
+        {
+          "name": "主干",
+          "kind": "trace",
+          "length_mm": 20,
+          "width_mm": 0.5,
+          "t_um": 35
+        },
+        {
+          "name": "扇出窄颈",
+          "kind": "trace",
+          "length_mm": 1,
+          "width_mm": 0.15,
+          "t_um": 35
+        },
+        {
+          "name": "并联过孔",
+          "kind": "via",
+          "length_mm": 1.6,
+          "finished_mm": 0.3,
+          "plating_um": 25,
+          "count": 2
+        },
+        {
+          "name": "已知回路等效电阻",
+          "kind": "resistance",
+          "mohm": 10
+        }
+      ]
+    }
+  ],
+  "transient": [
+    {
+      "name": "负载阶跃",
+      "step_a": 0.5,
+      "rise_ns": 100,
+      "response_us": 5,
+      "effective_uf": 50,
+      "loop_nh": 2,
+      "esr_mohm": 20,
+      "budget_mv": 80
+    }
+  ]
+}

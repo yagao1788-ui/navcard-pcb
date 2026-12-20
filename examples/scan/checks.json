@@ -1,0 +1,12 @@
+{
+  "example": "Synthetic data only. No EDA or DRC run.",
+  "pcb": {
+    "state": "passed",
+    "totalCount": 0,
+    "failedItems": 0,
+    "violations": [],
+    "groups": []
+  },
+  "sch": [],
+  "schematicPages": 1
+}

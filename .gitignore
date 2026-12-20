@@ -1,0 +1,22 @@
+# Keep generated EDA jobs, project data, private configuration and reports local.
+*
+!/.gitignore
+!/.gitattributes
+!/SKILL.md
+!/README.md
+!/requirements-planes.txt
+!/agents/
+!/agents/openai.yaml
+!/references/
+!/references/*.md
+!/scripts/
+!/scripts/*.py
+!/examples/
+!/examples/placement.json
+!/examples/pathfinder.json
+!/examples/electrical.json
+!/examples/scan/
+!/examples/scan/routes.json
+!/examples/scan/checks.json
+!/examples/scan/pcb.tel
+!/examples/scan/sch.tel

@@ -1,0 +1,4 @@
+interface:
+  display_name: "NavCard PCB 设计与审板"
+  short_description: "在嘉立创 EDA 中规划布局布线，检查回流、电源、网表和制板文件"
+  default_prompt: "请用 $navcard-pcb 复核当前 PCB 的关键网络、布局与制板风险，列出证据和建议。"

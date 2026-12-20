@@ -1,0 +1,21 @@
+{
+  "example": "Synthetic two-connector demonstration. No source project.",
+  "frame": "eda-api-mm",
+  "units": "mm",
+  "source_sha256": null,
+  "arcs": 0,
+  "noNet": 0,
+  "components": [
+    {"ref": "J1", "x": 0, "y": 1, "layer": 1, "pads": [["1","SCK",0,0], ["2","GND",0,2]]},
+    {"ref": "J2", "x": 10, "y": 1, "layer": 2, "pads": [["1","SCK",10,0], ["2","GND",10,2]]}
+  ],
+  "tracks": [
+    {"net":"SCK","layer":1,"width":0.2,"points":[[0,0],[4,0]]},
+    {"net":"SCK","layer":2,"width":0.2,"points":[[4,0],[10,0]]},
+    {"net":"GND","layer":1,"width":0.4,"points":[[0,2],[4,2]]},
+    {"net":"GND","layer":2,"width":0.4,"points":[[4,2],[10,2]]}
+  ],
+  "vias": [["SCK",4,0],["GND",4,2]],
+  "holes": [0.3,0.3],
+  "pours": []
+}

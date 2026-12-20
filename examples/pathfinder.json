@@ -1,0 +1,33 @@
+{
+  "net": "IO_TEST",
+  "layer": 1,
+  "width_mm": 0.2,
+  "clearance_mm": 0.2,
+  "corridor_mm": [
+    0,
+    0,
+    12,
+    7
+  ],
+  "step_mm": 0.25,
+  "turn_penalty_mm": 0.35,
+  "start_mm": [
+    1,
+    3
+  ],
+  "end_mm": [
+    11,
+    3
+  ],
+  "obstacles": [
+    {
+      "id": "J1",
+      "box_mm": [
+        4,
+        2,
+        7,
+        4
+      ]
+    }
+  ]
+}
