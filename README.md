@@ -1,33 +1,97 @@
-# NavCard PCB 设计与审板
+<h1 align="center">NavCard PCB Skill</h1>
 
-面向 Codex 和嘉立创 EDA 专业版的中文 PCB Skill。可用于改板前梳理约束、比较摆件和走线、复核原理图与 PCB 的网络、检查制板资料。脚本也可单独运行。
+<p align="center">面向 Codex 和嘉立创 EDA 专业版的中文 PCB 设计与审板工具</p>
 
-**快速体验**　在解压后的 `navcard-pcb` 目录或仓库根目录用 Python 3.12 运行以下命令。示例完全离线，不需要安装 EDA 或加载真实硬件工程。
+<p align="center">
+  <a href="https://github.com/yagao1788-ui/navcard-pcb/releases/download/v1.0/navcard-pcb-v1.0.zip"><img src=".github/download-v1.0.svg" width="260" height="52" alt="直接下载 NavCard PCB Skill V1.0 安装包（ZIP）"></a>
+</p>
 
-```powershell
-python -B scripts/routes.py examples/scan/routes.json
-python -B scripts/review.py --scan examples/scan --out ../pcb-demo-report
-```
+<p align="center">
+  <a href="#安装教程">安装教程</a> · <a href="#使用示例">使用示例</a> · <a href="#离线体验">离线体验</a> · <a href="https://github.com/yagao1788-ui/navcard-pcb/releases/tag/v1.0">发行说明</a> · <a href="LICENSE">MIT 许可证</a>
+</p>
 
-打开 `../pcb-demo-report/Review.html`，配套数据在 `results.json`。示例中两只虚构连接器共有 4 个有网端点，SCK 走线总长 10 mm、1 个换层孔，最近地孔距它 2 mm。报告会标记为合成示例。再次运行请换一个新的输出目录。
+用中文让 Codex 核对原理图与 PCB 网表、比较布局走线方案，或在制板前检查交付资料。手边没有工程时，可以用随包示例生成一份离线审板报告。
 
-## 安装到 Codex
+## 安装教程
 
-1. 在 [GitHub Releases](https://github.com/yagao1788-ui/navcard-pcb/releases) 下载 `navcard-pcb-v1.0.zip`。解压后得到 `navcard-pcb` 文件夹。
-2. 将这个文件夹放入用户目录下的 `.agents/skills/`，确认路径为 `~/.agents/skills/navcard-pcb/SKILL.md`。Windows 对应 `%USERPROFILE%\.agents\skills\navcard-pcb\SKILL.md`。仅当前项目使用时，也可以放入项目根目录的 `.agents/skills/`。
-3. 在 Codex 新会话中输入 `$navcard-pcb`。如未出现，重启 Codex 后再试。参见 [Codex 技能目录说明](https://developers.openai.com/codex/skills/)。
+**1. 下载并解压**　点击 [navcard-pcb-v1.0.zip](https://github.com/yagao1788-ui/navcard-pcb/releases/download/v1.0/navcard-pcb-v1.0.zip)，找到直接包含 `SKILL.md`、`scripts/` 和 `examples/` 的 `navcard-pcb` 文件夹。需要核对下载内容时，可一并下载 [SHA-256 校验文件](https://github.com/yagao1788-ui/navcard-pcb/releases/download/v1.0/navcard-pcb-v1.0.zip.sha256)。
 
-已有同名技能时，先对比本地改动，避免重复安装。使用 Git 的用户也可直接克隆 V1.0。
+**2. 放入技能目录**　将整个 `navcard-pcb` 文件夹复制到下表中的一个位置。目录不存在时先创建，已有同名技能时先备份本地改动。
+
+| 使用范围 | 将文件夹放入 |
+| --- | --- |
+| Windows 当前用户 | 在文件资源管理器地址栏输入 `%USERPROFILE%\.agents\skills\` |
+| macOS 或 Linux 当前用户 | `~/.agents/skills/` |
+| 仅当前项目 | 项目根目录下的 `.agents/skills/` |
+
+**3. 在 Codex 中调用**　新建会话，输入 `$navcard-pcb` 并选择该技能。可以直接复制下方第一个示例。
+
+> [!TIP]
+> 如果找不到技能，检查安装路径是否为 `.agents/skills/navcard-pcb/SKILL.md`。解压工具有时会多套一层目录。修正后重启 Codex，或查看 [Codex 技能目录说明](https://developers.openai.com/codex/skills/)。
+
+<details>
+<summary>也可以用 Git 安装 V1.0</summary>
+
+已用 ZIP 安装的用户可跳过此步。
+
+**Windows PowerShell**
 
 ```powershell
 git clone --branch v1.0 --depth 1 https://github.com/yagao1788-ui/navcard-pcb.git (Join-Path $HOME '.agents\skills\navcard-pcb')
 ```
 
-**示例提问**
+**macOS / Linux**
 
-> 用 $navcard-pcb 只读审查这份原理图和 PCB，找出引脚不一致、局部回流和装配风险，逐项给出位置、证据和验证方法。
+```sh
+git clone --branch v1.0 --depth 1 https://github.com/yagao1788-ui/navcard-pcb.git "$HOME/.agents/skills/navcard-pcb"
+```
 
-> 用 $navcard-pcb 优化共享 SPI。保留原版、板框、机械接口和射频走线，比较关键网络的线长、换层与相邻参考面，同时列出变差的指标。
+</details>
+
+## 使用示例
+
+### 第一次试用 · 生成审板报告
+
+只需 Python 3.12 和随包示例，无需安装 EDA。将下面这段话发给 Codex。
+
+```text
+用 $navcard-pcb 自带的 examples/scan 合成数据，将审板报告输出到当前工作区一个尚不存在的目录。
+告诉我原理图和 PCB 的网表是否一致，指出 SCK 在哪里换层、最近的地孔有多远，并给出 HTML 报告路径。
+```
+
+### 审查自己的 PCB · 保留原工程
+
+在 Codex 中打开工程所在目录，指定要审查的文件。读取原生 `.eprj2` 工程需要本机安装嘉立创 EDA 专业版，请先关闭该工程。
+
+```text
+用 $navcard-pcb 只读审查这份工程。核对原理图和 PCB 的引脚连接，检查电源走线与信号回流。
+按影响程度列出问题，每项写明位号或网络、所在层、位置和复核方法。缺少的资料单独列出。
+```
+
+### 优化布局与走线 · 比较改版前后
+
+```text
+用 $navcard-pcb 为共享 SPI 总线提出两种局部布局或走线方案，保留原版、板框、接口和射频区域。
+用表格比较 SCK、MOSI、MISO 的线长、过孔数和回流路径，标出每个方案的代价。先给方案，暂不改板。
+```
+
+## 离线体验
+
+也可以直接运行脚本。用终端进入解压后的 `navcard-pcb` 目录，使用 Python 3.12 执行以下命令。若系统使用 `python3`，请替换命令中的 `python`。
+
+```sh
+python -B scripts/review.py --scan examples/scan --out ../pcb-demo-report
+```
+
+打开与 `navcard-pcb` 同级的 `pcb-demo-report/Review.html`。同一目录中的 `results.json` 可用于后续对比。再次运行请给 `--out` 指定一个尚不存在的目录。
+
+| 在报告里看什么 | 本例结果 |
+| --- | --- |
+| 网表比对 | 原理图和 PCB 的 4 个有网端点一致 |
+| 关键网络 | SCK 总长 10 mm，经过 1 个过孔 |
+| 换层位置 | SCK 在 (4, 0) 换层，距最近地孔 (4, 2) 有 2 mm |
+
+这处地孔距离超过示例设定的 1 mm 初筛阈值。实际审板时，还要结合相邻参考面判断回流路径。报告里显示“待复核”是正常的，示例中的检查记录来自合成数据。
 
 ## 工具与适用范围
 
@@ -49,7 +113,10 @@ git clone --branch v1.0 --depth 1 https://github.com/yagao1788-ui/navcard-pcb.gi
 
 ## 更多离线示例和测试
 
-```powershell
+在同一目录依次运行走线分析、摆件搜索、局部布线、电气估算和单元测试。前四条命令在终端输出 JSON。
+
+```sh
+python -B scripts/routes.py examples/scan/routes.json
 python -B scripts/placement.py examples/placement.json
 python -B scripts/pathfinder.py examples/pathfinder.json
 python -B scripts/electrical.py examples/electrical.json
