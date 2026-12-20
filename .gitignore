@@ -4,6 +4,7 @@
 !/.gitattributes
 !/SKILL.md
 !/README.md
+!/LICENSE
 !/requirements-planes.txt
 !/agents/
 !/agents/openai.yaml

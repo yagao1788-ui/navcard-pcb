@@ -56,3 +56,7 @@ python -B -m unittest discover -s scripts -p "test_*.py"
 可选的参考面几何测试需要 Shapely 2 和 NumPy，在独立 Python 环境中运行 `python -m pip install -r requirements-planes.txt`。未安装时几何模块会跳过。两项真实归档测试仅在本地具备相应资料时运行。示例参数仅用于演示，制造前仍需原生 DRC、板厂工艺确认和实物验证。
 
 [技能入口](SKILL.md) · [十项上游方法和版本记录](references/sources.md)
+
+## 许可证
+
+本项目采用 [MIT 许可证](LICENSE)。[参考资料](references/sources.md)中列出的第三方项目各自遵循原有许可。
