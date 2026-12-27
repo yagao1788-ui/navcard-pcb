@@ -76,6 +76,29 @@ class RoutingTests(unittest.TestCase):
             (root/'pcb.tel').write_text(tel.replace('CLK','TX'))
             self.assertFalse(review.check(root)['netlist_match'])
 
+    def test_excluded_primitives_reported_separately(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            d=dict(example(),units='mm',frame='eda-api-mm',holes=[.3,.3],
+                   components=[dict(ref='J1',pads=[['1','CLK'],['2','GND'],['3','DATA']])])
+            pcb=dict(state='passed',totalCount=0,failedItems=0,violations=[])
+            (root/'checks.json').write_text(json.dumps(dict(pcb=pcb,sch=[])))
+            tel='$PACKAGES\nX ! X ; J1\n$NETS\nCLK ; J1.1\nGND ; J1.2\nDATA ; J1.3\n$END\n'
+            for n in ['sch','pcb']:(root/(n+'.tel')).write_text(tel)
+            def run(**changes):
+                (root/'routes.json').write_text(json.dumps(d|changes))
+                out=review.check(root)
+                self.assertEqual(out['problems'],[])
+                return out
+            baseline=run(noNet=0,arcs=0)
+            for values,count in [({'noNet':3,'arcs':0},1),({'noNet':0,'arcs':2},1),
+                                 ({'noNet':3,'arcs':2},2),({},2),({'noNet':False,'arcs':-1},2)]:
+                out=run(**values)
+                self.assertEqual(out['routes']['nets'],baseline['routes']['nets'])
+                extra=set(out['unverified'])-set(baseline['unverified'])
+                self.assertEqual(len(extra),count)
+                for notice in extra:self.assertIn(notice,review.render(out))
+
     def test_contradictory_drc_and_snapshot(self):
         d=dict(example(),holes=[.29972,.29972],components=[dict(ref='J1',pads=[['1','CLK'],['2','GND'],['3','DATA']])])
         pcb=dict(state='passed',totalCount=0,failedItems=0,violations=[])
@@ -86,6 +109,42 @@ class RoutingTests(unittest.TestCase):
         self.assertTrue(review.verify_snapshot(d|dict(holes=[]),pcb,tel,True))
         d['components'][0]['pads'][0][1]='DATA'
         self.assertTrue(review.verify_snapshot(d,pcb,tel,True))
+
+    def test_optional_land_check_and_threshold(self):
+        from test_land_screen import sample
+        data,model=sample()
+        data.update(tracks=[trace([[10,-20],[11.1,-20]],'A')],noNet=0,arcs=0)
+        data['vias'].append(['A',12.1,-20])
+        data['holes'].append(.19812)
+        model['vias'].append(['A',12.1,20,.35,.2])
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            physical=root/'physical.json'
+            (root/'routes.json').write_text(json.dumps(data))
+            pcb=dict(state='passed',totalCount=0,failedItems=0,violations=[])
+            (root/'checks.json').write_text(json.dumps(dict(pcb=pcb,sch=[])))
+            for n in ['sch','pcb']:
+                (root/(n+'.tel')).write_text('$PACKAGES\nX ! X ; U1\n$NETS\nA ; U1.1\n$END\n')
+            bare=review.check(root)
+            self.assertIsNone(bare['land_screen'])
+            self.assertIsNone(bare['via_screen']['below_count'])
+            self.assertFalse(bare['problems'])
+            for invalid in [dict(min_gap_mm=.5),dict(gap_source='test'),
+                            dict(min_gap_mm=-1,gap_source='test')]:
+                with self.assertRaises(ValueError):review.check(root,**invalid)
+            physical.write_text(json.dumps(model))
+            r=review.check(root,physical_model=physical,min_gap_mm=.81,gap_source='<test>')
+            self.assertEqual(len(r['problems']),1)
+            self.assertEqual(r['via_screen']['below_count'],1)
+            self.assertEqual(r['land_screen']['tangent_count'],1)
+            self.assertEqual(r['land_screen']['sha256'],review.digest(physical))
+            self.assertNotIn('<test>',review.render(r))
+            self.assertIn('U1.1',review.render(r))
+            model['vias'][0][0]='B'
+            physical.write_text(json.dumps(model))
+            bad=review.check(root,physical_model=physical)
+            self.assertEqual(bad['land_screen']['status'],'unknown')
+            self.assertIn(bad['land_screen']['reason'],review.render(bad))
 
 class CopyTests(unittest.TestCase):
     def test_plan_checks(self):

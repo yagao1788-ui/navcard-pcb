@@ -21,3 +21,10 @@
 !/examples/scan/checks.json
 !/examples/scan/pcb.tel
 !/examples/scan/sch.tel
+!/README.en.md
+!/.github/
+!/.github/download-v1.0.svg
+!/.github/download-v1.0-en.svg
+!/.github/download-v1.1.svg
+!/.github/download-v1.1-en.svg
+!/examples/physical-model.json

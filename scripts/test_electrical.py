@@ -1,6 +1,7 @@
 """Regression tests for the published example and failure modes. No PCB or network access."""
 
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -95,6 +96,40 @@ class ElectricalTests(unittest.TestCase):
         for bad in (dict(self.step, step_a=float("inf")), dict(self.step, rise_ns=0),
                     dict(self.step, effective_uf="50"), dict(self.step, step_ma=500)):
             self.assertEqual(model.evaluate({"transient": [bad]})["unknown_count"], 1)
+
+    def test_equal_copper_length_different_delays(self):
+        case = json.loads(EXAMPLE)["skew"][0]
+        r = model.skew(case)
+        self.assertEqual([p["delay_ps"] for p in r["paths"].values()], [132,145])
+        self.assertEqual((r["skew_ps"],r["margin_ps"],r["first_minus_second_ps"]), (13,-3,-13))
+        case["paths"].reverse()
+        self.assertEqual(model.skew(case)["first_minus_second_ps"],13)
+        case["paths"][0]["segments"][1]["delay_ps"] = 130
+        self.assertEqual(model.evaluate({"skew":[case]})["unknown_count"],1)
+
+    def test_pdn_independent_port_calculation(self):
+        case = json.loads(EXAMPLE)["pdn"][0]
+        r = model.pdn(case)
+        self.assertEqual(r["target_mohm"],100)
+        self.assertLess(r["sampled_margin_mohm"],0)
+        self.assertTrue(11e6 < r["max_sample_hz"] < 13e6)
+        self.assertTrue(any(k["hz"]==r["max_sample_hz"] for k in r["local_peaks"]))
+        # Independently combine three impedances using product over pairwise products.
+        for peak in r["local_peaks"]:
+            w = math.tau * peak["hz"]
+            a = .015 + 4e-9j*w
+            b = .007 + 1.5e-9j*w + 1/(10e-6j*w)
+            c = .015 + .7e-9j*w + 1/(.1e-6j*w)
+            self.assertAlmostEqual(peak["mohm"],1000*abs(a*b*c/(a*b+b*c+a*c)),places=8)
+        self.assertAlmostEqual(r["branch_resonance_hz"]["C1"],1299494.66872279,places=5)
+
+    def test_pdn_cannot_treat_missing_esl_or_esr_as_zero(self):
+        case = json.loads(EXAMPLE)["pdn"][0]
+        cap = case["caps"][0]
+        bad = [dict(case,caps=[dict(cap,loop_nh=0)]), dict(case,caps=[cap,cap]),
+               dict(case,start_hz=case["stop_hz"]), dict(case,source=" "),
+               dict(case,caps=[{k:v for k,v in cap.items() if k!="esr_mohm"}])]
+        self.assertEqual(model.evaluate({"pdn":bad})["unknown_count"],len(bad))
 
     def test_invalid_document(self):
         for payload in ('{"dc": [], "dc":[]}', '{}', '{"other":[]}', '[]', 'not json'):

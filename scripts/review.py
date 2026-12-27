@@ -4,6 +4,19 @@ from html import escape
 import argparse, hashlib, json, sys
 import routes
 import release_check
+import via_screen
+import land_screen
+
+# This is a work list, not a set of claims about the board being inspected.
+FOLLOWUP = (
+    ('功能与实装', '逐脚核对型号、供电、电平、启动、DNP 及各工作模式的可达路径'),
+    ('布局与防护', '按实际通断回路检查开关电源、反馈、采样、晶振、接口泄放和去耦'),
+    ('过孔与装配', '核孔跨、孔环、钻表、反焊盘、阻焊和钢网，确认填孔盖铜与装配工艺'),
+    ('信号完整性', '核源到各负载的回流、边沿、支线、过孔残桩、时延、串扰与测量余量'),
+    ('电源完整性', '核并发电流、压降、有效容值、阻抗峰值及负载脚波形与温升'),
+    ('天线与共存', '按实际天线和馈线复核净空、合壳匹配、辐射或链路及收发共存'),
+    ('交付与首件', '核同版实铜连通、BOM/CPL、机械公差、板厂回签与实机功能测试'),
+)
 
 def digest(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -40,7 +53,7 @@ def verify_snapshot(data,pcb,tel,revd6):
         warnings.append('过孔直径与 RevD6 的 0.30 mm 钻表不符')
     return warnings
 
-def check(scan,board=None,cam=None,planes=False):
+def check(scan,board=None,cam=None,planes=False,physical_model=None,min_gap_mm=None,gap_source=None):
     scan=scan.resolve(strict=True)
     raw=scan/'routes.json'
     data=load(raw)
@@ -48,6 +61,11 @@ def check(scan,board=None,cam=None,planes=False):
     routes.need(data.get('frame')=='eda-api-mm' and data.get('units')=='mm','expected eda.py scan')
     routes.need(bool(board)==bool(cam),'provide both --board and --cam for NavCard RevD6')
     routes.need(not planes or cam,'--planes requires --board and --cam')
+    routes.need(min_gap_mm is None or (routes.number(min_gap_mm) and min_gap_mm>=0),
+                '--min-gap-mm must be finite and nonnegative')
+    routes.need((gap_source is None and min_gap_mm is None) or
+                (min_gap_mm is not None and isinstance(gap_source,str) and gap_source.strip()),
+                'supply --min-gap-mm and --gap-source together')
     problems=[]
     unverified=[]
     if data.get("example") or log.get("example"):
@@ -78,16 +96,108 @@ def check(scan,board=None,cam=None,planes=False):
             projection=engine.analyze(board,cam,raw,('SPI_CLK','SPI_MOSI','SPI_MISO','USB_DP','USB_DM','RF50'))
             if projection['centerlines']['differences']: problems.append('原生与导入的走线覆盖范围不同')
     else:
-        unverified.append('当前使用快照审查，未校验原生工程文件及制板包')
+        unverified.append('本报告未核对源工程与制板包，内置联合比对只支持 RevD6')
     if not projection: unverified.append('本轮没有复核相邻参考面')
     metrics=routes.run(raw,other=board/'routes.json' if board else None,cam=cam,profile='revd6' if board else 'generic')
     if cam and not metrics['cam']['positions_match']: problems.append('镀孔坐标与工程不一致')
-    if data.get('arcs'): unverified.append('存在弧线，线长统计未包含弧线')
+    for key,label in [('excluded_arcs','弧线'),('excluded_unnamed_lines','无网名直线')]:
+        count=metrics[key]
+        if type(count) is not int or count<0:
+            unverified.append(f'{label}数量缺失或无效，无法确定走线筛查覆盖范围')
+        elif count:
+            unverified.append(f'{count} 条{label}未纳入走线筛查，请在原生工程区分铜层、板框与标注并核对实铜')
+    via=via_screen.audit(data,min_gap_mm)
+    via['gap_source']=gap_source
+    if via['status']=='unknown':
+        unverified.append('过孔净距未计算。'+via['reason'])
+    elif via['below_count']:
+        problems.append(f"{via['below_count']} 对过孔的快照名义孔边距小于指定筛查值，需核钻表及实际跨层")
+    elif via['closest'] and via['closest']['gap_mm']<0:
+        unverified.append('存在投影重叠的过孔，请核对孔跨、重复孔或叠孔工艺')
+    lands=None
+    if physical_model is not None:
+        raw_model=physical_model.read_bytes()
+        lands=land_screen.audit(data,json.loads(raw_model))
+        lands['sha256']=hashlib.sha256(raw_model).hexdigest()
+    if lands and lands['status']=='screened':
+        if lands['overlap_vias']:
+            unverified.append(f"{lands['overlap_vias']} 个孔与焊盘投影相交，共 {len(lands['contacts'])-lands['tangent_count']} 处，核对盘中孔工艺与钢网")
+        if lands['tangent_count']:
+            unverified.append(f"另有 {lands['tangent_count']} 处孔边与焊盘名义相切，请核钻偏、阻焊开窗和填孔范围")
+        if lands['mask_status']!='complete':
+            unverified.append('模型缺少部分或全部阻焊开窗范围，不能排除焊盘边缘漏锡风险')
+        if lands['mask_rect_candidates']:
+            candidates=lands['mask_rect_candidates']
+            extra=sum(c['mask_only'] for c in candidates)
+            mismatch=[c for c in candidates if c['net_mismatch']]
+            note=f"{len(candidates)} 处孔投影接触阻焊开窗外包矩形，其中 {extra} 处未触及对应焊盘铜形。"
+            if mismatch:
+                names='、'.join(f"#{c['index']} 与 {c['key']}" for c in mismatch[:5])
+                note+=f'优先核查 {len(mismatch)} 处网络不同或无网的候选（{names}）。'
+            unverified.append(note+'按真实阻焊开窗排除误报，不能据此外推短路')
+        if lands['paste_status']!='parsed':
+            unverified.append('未取得完整的模型锡膏窗数据，需核实钢网')
+        if lands['paste_rect_candidates']:
+            unverified.append(f"{len(lands['paste_rect_candidates'])} 处钻孔投影接触锡膏窗外包矩形，需核实际钢网及塞填工艺")
+        if any(x['net']!=x['pad_net'] for x in lands['contacts']):
+            problems.append('孔投影接触异网或无网焊盘，请核对铜层、孔跨与实际连接')
+    else:
+        why='未提供同版焊盘轮廓' if lands is None else lands['reason']
+        if lands or data['vias']:
+            unverified.append(why+'。盘中孔覆盖范围未核，中心点筛查会遗漏偏心孔')
     if metrics['duplicate_or_zero']: problems.append('检测到重复或零长度线段，详见 results.json')
     return dict(snapshot_hashes=hashes,input_dir=str(scan),checks=log,netlist_match=match,endpoint_count=len(tel[0]),
                 native_holes_mm=sorted(set(data.get('holes',[]))),
                 component_count=len(data['components']),problems=problems,unverified=unverified,
-                routes=metrics,planes=projection,release=rel)
+                routes=metrics,planes=projection,release=rel,via_screen=via,land_screen=lands,
+                manual_checks=[dict(topic=t,check=c,status='未核实') for t,c in FOLLOWUP])
+
+def via_html(v,lands):
+    h='<section><h2>过孔与焊盘</h2>'
+    if v['status']=='screened':
+        if v['closest']:
+            def hole(x):
+                return f"#{x['index']} {x['net']} {x['xy_mm']} Ø{x['diameter_mm']}"
+            h+='<p>快照中名义孔边距最小的一对。孔序从 0 起，坐标沿用快照，尺寸单位为 mm。</p>'
+            p=v['closest']
+            h+=table(['过孔 A','过孔 B','中心距','孔边净距'],[
+                [hole(p['a']),hole(p['b']),round(p['center_mm'],6),round(p['gap_mm'],6)]])
+        else:
+            h+='<p>少于两个过孔，无孔对可比较。</p>'
+        if v['min_gap_mm'] is None:
+            h+='<p>未设孔距筛查值，不判定工艺是否合格。</p>'
+        else:
+            h+=f"<p>筛查值 {v['min_gap_mm']} mm，低于此值 {v['below_count']} 对。依据为 {escape(v['gap_source'])}。明细见 JSON。</p>"
+        if v['pad_count'] is not None:
+            h+=f"<p>仅中心坐标重合的候选有 {v['pad_count']} 处。"
+            if v['pad_status']!='complete': h+='部分焊盘无可用中心数据。'
+            h+='此数量不能排除偏心孔。</p>'
+    if lands and lands['status']=='screened':
+        h+='<p>MP15 模型从正面左上角向右、向下计量。快照 (x, y) 对应模型 (x, −y)，面 1 为顶面，面 2 为底面。两份孔序各自从 0 起，请按坐标和网络对应。</p>'
+        h+=f"<p>按提供的直通孔模型，{lands['overlap_vias']} 个孔与焊盘投影相交，另有 {lands['tangent_count']} 处相切。"
+        if lands.get('model_closest_gap_mm') is not None:
+            h+=f"模型最小孔边距 {round(lands['model_closest_gap_mm'],6)} mm。"
+        if lands.get('min_annular_mm') is not None:
+            h+=f"最小名义孔环 {round(lands['min_annular_mm'],6)} mm。"
+        h+='模型孔径和接口量化值可能不同，请对照钻表与加工公差。</p>'
+        if lands['contacts']:
+            h+='<details><summary>查看孔与焊盘接触位置（模型坐标，前 50 处）</summary>'
+            h+=table(['模型孔序','孔网','坐标 mm','焊盘','面','焊盘网','投影'],[
+                (c['index'],c['net'],c['xy_mm'],c['key'],c['side'],c['pad_net'],
+                 '相切' if c['relation']=='tangent' else '相交') for c in lands['contacts'][:50]])+'</details>'
+        if lands['mask_rect_candidates']:
+            h+='<details><summary>阻焊开窗外包矩形候选（前 50 处）</summary><p>余量为孔心到矩形的有符号距离减孔半径。负值代表进入外包矩形。圆角、圆形或异形窗可能产生误报，须核查阻焊 Gerber。</p>'
+            h+=table(['模型孔序','孔网','坐标 mm','焊盘','面','焊盘网','铜形','余量 mm'],[
+                (c['index'],c['net'],c['xy_mm'],c['key'],c['side'],c['pad_net'],
+                 '未触及' if c['mask_only'] else '接触',round(c['margin_mm'],6))
+                for c in lands['mask_rect_candidates'][:50]])+'</details>'
+        if lands['paste_rect_candidates']:
+            h+='<details><summary>锡膏窗外包矩形候选（前 50 处）</summary><p>一个焊盘可有多个窗，窗名不用于推断网络。请与钢网及填孔要求叠查。</p>'
+            h+=table(['模型孔序','孔网','坐标 mm','锡膏窗','面','余量 mm'],[
+                (c['index'],c['net'],c['xy_mm'],c['key'],c['side'],round(c['margin_mm'],6))
+                for c in lands['paste_rect_candidates'][:50]])+'</details>'
+    if lands: h+='<code>轮廓模型 SHA-256　'+escape(lands['sha256'])+'</code>'
+    return h+'<p>只筛查给定几何投影。孔跨、孔铜、偏钻、开窗和可焊性需要独立证据。</p></section>'
 
 def table(headers,rows):
     def cells(tag,items):
@@ -106,6 +216,8 @@ def render(out):
         warnings+='<li>'+escape(str(item.get('rule',''))+' · '+', '.join(refs))+'</li>'
     flag='待复核' if warnings else '已完成所选检查'
     title='NavCard · RevD6 R7' if pl else ('NavCard · RevD6' if rel else 'PCB 设计审查')
+    if out.get('land_screen') and out['land_screen']['status']=='screened':
+        title+=' · 直通孔与焊盘模型'
     head='''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PCB 设计审查</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f2f5f3;color:#183434;font:15px/1.65 "Microsoft YaHei",sans-serif}
@@ -138,6 +250,7 @@ details{margin:12px 0}summary{cursor:pointer;color:#17665d;font-weight:bold}code
             (n,format(x['total_mm'],'.3f'),x['vias'],', '.join(map(str,x['layers'])),', '.join(map(str,x['widths_mm'])))
             for n in names if (x:=r['nets'].get(n))])
     h+=lines(r['focus'])+'<details><summary>查看全部走线网络</summary>'+lines(r['nets'])+'</details></section>'
+    if 'via_screen' in out: h+=via_html(out['via_screen'],out.get('land_screen'))
     if pl:
         h+='<section><h2>参考层投影</h2><p>顶层相邻 GND，底层相邻 3V3。信号换层要检查电源与地之间的交流回流、去耦和实际层距。单独补地孔无法证明问题已解决。</p>'
         h+=table(['信号','布线层','相邻参考','投影长度 mm','缺铜 mm','孔邻域外缺铜 mm'],
@@ -161,6 +274,9 @@ details{margin:12px 0}summary{cursor:pointer;color:#17665d;font-weight:bold}code
             h+=f'<p>将同网、同层、同宽线段合并，按 {center["tolerance_mm"]} mm 容差双向复核 {center["groups"]} 组中心线。'
             h+=('覆盖范围有差异，见 results.json。' if center['differences'] else '未见覆盖范围差异。累计长度受重叠线段重复计数影响。')+'</p>'
         h+='<p>新增网络 '+escape(', '.join(cmp['added']) or '无')+'　移除网络 '+escape(', '.join(cmp['removed']) or '无')+'</p></section>'
+    if out.get('manual_checks'):
+        h+='<section><h2>终审还需核实的项目</h2><p>以下项目由工程师按实际配置复核。记录证据、结论和未解决事项，不适用时写明理由。</p><ul>'
+        h+=''.join('<li><strong>'+escape(x['topic'])+'</strong>　'+escape(x['check'])+'</li>' for x in out['manual_checks'])+'</ul></section>'
     h+='<section><h2>证据与限制</h2><p>报告来自已采集的原生快照。未执行物理测量、阻抗验证或 EMC 认证。端点、文件差异与具体数值见同目录 results.json。</p>'
     h+='<code>工程 SHA-256　'+escape(str(r['source_sha256'] or '无源文件摘要'))+'</code>'
     if r['cam']: h+='<code>CAM SHA-256　'+escape(r['cam']['sha256'])+'</code>'
@@ -173,9 +289,12 @@ if __name__=='__main__':
     p.add_argument('--board',type=Path)
     p.add_argument('--cam',type=Path)
     p.add_argument('--planes',action='store_true')
+    p.add_argument('--physical-model',type=Path,help='MP15-format through-hole physical-model.json matching the scan')
+    p.add_argument('--min-gap-mm',type=float,help='nominal edge-to-edge via hole screening threshold in the scan')
+    p.add_argument('--gap-source',help='source or explicitly identified assumption for --min-gap-mm')
     args=p.parse_args()
     try:
-        result=check(args.scan,args.board,args.cam,args.planes)
+        result=check(args.scan,args.board,args.cam,args.planes,args.physical_model,args.min_gap_mm,args.gap_source)
         page=render(result)
         args.out.mkdir(parents=True,exist_ok=False)
         (args.out/'results.json').write_text(json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False),encoding='utf8')

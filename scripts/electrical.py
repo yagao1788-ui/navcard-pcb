@@ -138,7 +138,79 @@ def transient(case):
     return result
 
 
-MODELS = {"impedance": impedance, "dc": dc, "transient": transient}
+def skew(case):
+    """Two explicit routes with the same timing endpoints, not a net-length comparison."""
+    fields(case, "name source paths budget_ps")
+    source = label(case, "source")
+    paths = case["paths"]
+    require(isinstance(paths, list) and len(paths) == 2, "需要两条同一时序基准的路径")
+    delays = {}
+    for path in paths:
+        fields(path, "name segments")
+        name, segments = label(path), path["segments"]
+        require(name not in delays, "路径名重复")
+        require(isinstance(segments, list) and segments, "缺少路径分段")
+        terms = []
+        for segment in segments:
+            if isinstance(segment, dict) and "delay_ps" in segment:
+                fields(segment, "name delay_ps")
+                value = num(segment, "delay_ps", allow_equal=True)
+            else:
+                fields(segment, "name length_mm ps_per_mm")
+                value = num(segment, "length_mm") * num(segment, "ps_per_mm")
+            terms.append(dict(name=label(segment), delay_ps=value))
+        delays[name] = dict(delay_ps=math.fsum(t["delay_ps"] for t in terms), segments=terms)
+    a, b = (p["delay_ps"] for p in delays.values())
+    return dict(source=source, paths=delays, first_minus_second_ps=a-b, skew_ps=abs(a-b),
+                margin_ps=num(case, "budget_ps", allow_equal=True)-abs(a-b),
+                limitations="仅计算给定两条路径的静态传播偏斜。未验证边沿、抖动、串扰、眼图或建立保持时间。")
+
+
+def pdn(case):
+    """Sample a lumped one-port: a source RL branch in parallel with series RLC branches."""
+    fields(case, "name source start_hz stop_hz source_mohm source_nh caps budget_mv step_a")
+    source = label(case, "source")
+    f0, f1 = num(case, "start_hz"), num(case, "stop_hz")
+    require(f0 < f1, "扫频范围需递增")
+    r, l = num(case, "source_mohm")*1e-3, num(case, "source_nh")*1e-9
+    target = num(case, "budget_mv") / num(case, "step_a")
+    require(isinstance(case["caps"],list) and 1 <= len(case["caps"]) <= 128, "需要 1 至 128 条电容支路")
+    caps, resonances = [], {}
+    for branch in case["caps"]:
+        fields(branch, "name effective_uf esr_mohm loop_nh")
+        ref = label(branch)
+        require(ref not in resonances, "电容支路名称重复")
+        c = num(branch,"effective_uf")*1e-6
+        esr = num(branch,"esr_mohm")*1e-3
+        esl = num(branch,"loop_nh")*1e-9
+        caps.append((c, esr, esl))
+        resonances[ref] = 1 / (math.tau * math.sqrt(c*esl))
+
+    def magnitude(hz):
+        w = math.tau * hz
+        adm = 1/complex(r, w*l)
+        for c, esr, esl in caps:
+            adm += 1/complex(esr, w*esl-1/(w*c))
+        value = 1000/abs(adm)
+        require(math.isfinite(value) and value > 0, "频点阻抗超出数值范围")
+        return value
+
+    decades = math.log10(f1)-math.log10(f0)
+    require(decades <= 15, "扫频范围过宽，请分段")
+    n = max(2, math.ceil(256*decades))
+    grid = {f0, f1, *(f for f in resonances.values() if f0 < f < f1)}
+    grid.update(f0 * 10**(decades*i/n) for i in range(1,n))
+    points = [(f,magnitude(f)) for f in sorted(grid)]
+    peak_hz, peak = max(points, key=lambda p:p[1])
+    peaks = [dict(hz=f, mohm=z) for i,(f,z) in enumerate(points)
+             if 0<i<len(points)-1 and points[i-1][1]<z>=points[i+1][1]]
+    return dict(source=source, start_hz=f0, stop_hz=f1, samples=len(points), target_mohm=target,
+                max_sample_hz=peak_hz, max_sample_mohm=peak, sampled_margin_mohm=target-peak,
+                local_peaks=peaks, branch_resonance_hz=resonances,
+                limitations="集总单端口采样，可能漏掉窄峰。未建模稳压环路、共享安装电感、平面传播及封装耦合。")
+
+
+MODELS = {"impedance": impedance, "dc": dc, "transient": transient, "skew": skew, "pdn": pdn}
 
 
 def evaluate(data):

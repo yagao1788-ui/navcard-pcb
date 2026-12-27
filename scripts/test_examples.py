@@ -31,6 +31,27 @@ class Examples(unittest.TestCase):
                 else:
                     self.assertEqual(result["status"], "candidate")
 
+    def test_v11_example(self):
+        scan = ROOT / "examples" / "scan"
+        model = ROOT / "examples" / "physical-model.json"
+        geom = json.loads(self.invoke("via_screen", scan / "routes.json"))
+        self.assertEqual(geom["pad_count"], 0)
+        self.assertIsNone(geom["below_count"])
+        self.assertEqual(geom["closest"]["gap_mm"], 1.7)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "demo"
+            self.invoke("review", "--scan", scan, "--physical-model", model, "--out", out)
+            data = json.loads((out / "results.json").read_bytes())
+            self.assertFalse(data["problems"])
+            self.assertTrue(data["netlist_match"])
+            self.assertEqual(data["land_screen"]["overlap_vias"], 1)
+            hit, = data["land_screen"]["contacts"]
+            self.assertEqual((hit["key"], hit["relation"]), ("J1.2", "overlap"))
+            self.assertTrue(data["land_screen"]["mask_rect_candidates"])
+            self.assertTrue(data["land_screen"]["paste_rect_candidates"])
+            self.assertEqual(len(data["manual_checks"]), 7)
+            self.assertIn("合成示例", (out / "Review.html").read_text("utf8"))
+
     def test_report_and_swapped_pins(self):
         with tempfile.TemporaryDirectory() as folder:
             temp = Path(folder)
